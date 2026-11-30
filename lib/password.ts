@@ -16,3 +16,12 @@ export function verifyPassword(password: string, storedHash: string) {
   const stored = Buffer.from(hash, "hex");
   return stored.length === testHash.length && timingSafeEqual(stored, testHash);
 }
+
+export const PASSWORD_MAX_LENGTH = 200;
+export const PASSWORD_RULE_MESSAGE = "비밀번호는 10자 이상이며 영문, 숫자, 특수문자 중 2종 이상을 포함해야 합니다.";
+
+/** 가입과 비밀번호 변경이 함께 쓰는 규칙. 통과하면 true. */
+export function meetsPasswordRule(password: string) {
+  const kinds = [/[A-Za-z]/, /\d/, /[^A-Za-z0-9]/].filter((rule) => rule.test(password)).length;
+  return password.length >= 10 && password.length <= PASSWORD_MAX_LENGTH && kinds >= 2;
+}

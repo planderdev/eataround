@@ -122,6 +122,12 @@ function SchedulePanel({ experience, variant = "default" }: BookingPanelProps) {
         return;
       }
 
+      if (response.status === 401) {
+        // 예약은 로그인한 회원만 넣을 수 있다. 로그인 후 이 상품으로 돌아오게 한다.
+        router.push(`/auth/login?redirect=${encodeURIComponent(window.location.pathname)}`);
+        return;
+      }
+
       if (!response.ok) {
         setMessage(result.message ?? "예약 정보를 다시 확인해 주세요.");
         return;

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { QuotePrintButton } from "@/components/admin/QuotePrintButton";
+import { ensureAdminPage } from "@/lib/admin/data";
 import { getAdminQuoteRequests } from "@/lib/content";
+import { hasDatabaseConfig } from "@/lib/db";
 import { formatWon } from "@/lib/format";
 import { withBasePath } from "@/lib/paths";
 
@@ -14,12 +16,15 @@ export const metadata: Metadata = {
 };
 
 export async function generateStaticParams() {
+  // 실제 견적 데이터로 화면을 미리 만들어 두지 않는다. DB가 연결된 환경에서는 요청할 때 관리자 확인 후 그린다.
+  if (hasDatabaseConfig()) return [];
   const quotes = await getAdminQuoteRequests();
   return quotes.map((quote) => ({ id: encodeURIComponent(quote.org) }));
 }
 
 export default async function AdminQuotePreviewPage({ params }: PageProps) {
   const { id } = await params;
+  await ensureAdminPage();
   const quotes = await getAdminQuoteRequests();
   const quote = quotes.find((item) => encodeURIComponent(item.org) === id || item.org === decodeURIComponent(id));
 

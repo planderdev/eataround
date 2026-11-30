@@ -1,4 +1,5 @@
 import "server-only";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import {
   getAdminMembers,
@@ -26,10 +27,20 @@ import {
   getAdminReviews,
   getAdminSchedules,
 } from "@/lib/admin/content";
+import { hasDatabaseConfig } from "@/lib/db";
+import { getAdminSessionUser } from "@/lib/session";
+
+/**
+ * 관리자 화면이 실제 데이터를 읽기 전에 부른다.
+ * 빌드 시점 결과를 굳히지 않게 하고(요청마다 렌더링), proxy의 검사에만 기대지 않도록 DB의 role로 관리자를 다시 확인한다.
+ */
+export async function ensureAdminPage() {
+  await connection();
+  if (hasDatabaseConfig() && !(await getAdminSessionUser())) redirect("/admin/login");
+}
 
 export async function loadAdminData() {
-  // 관리자 화면은 빌드 시점 결과를 굳히지 않고 요청마다 최신 데이터를 읽는다.
-  await connection();
+  await ensureAdminPage();
   const [
     experiences,
     events,

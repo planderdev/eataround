@@ -33,6 +33,7 @@ import { detectBookingMode } from "@/lib/booking-mode";
 import type { Experience, ExperienceReview } from "@/lib/data";
 import { getExperience, getExperiences, getProductDetailContent, getProductGallery, getProductReviews } from "@/lib/content";
 import { userRoutes } from "@/lib/routes";
+import { jsonLd } from "@/lib/json-ld";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -383,8 +384,8 @@ export default async function ExperienceDetailPage({ params }: PageProps) {
 
   return (
     <section className="page-section experience-detail-page">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(productJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbJsonLd) }} />
       <header className="experience-detail-header">
         <nav className="experience-detail-breadcrumb" aria-label="현재 위치">
           <Link href="/">홈</Link>

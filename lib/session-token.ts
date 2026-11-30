@@ -15,6 +15,8 @@ export type SessionTokenPayload = {
   role: SessionRole;
   /** 만료 시각 (epoch seconds) */
   exp: number;
+  /** 발급 시각 (epoch seconds). 비밀번호를 바꾸기 전에 발급된 세션을 가려내는 데 쓴다. 예전 토큰에는 없다. */
+  iat?: number;
 };
 
 export function hasDatabase() {
@@ -40,7 +42,8 @@ export function createSessionToken(email: string, maxAgeSeconds: number, role: S
   const secret = getSecret();
   if (!secret) throw new Error("SESSION_SECRET is not configured (32자 이상 필요).");
 
-  const payload: SessionTokenPayload = { email, role, exp: Math.floor(Date.now() / 1000) + maxAgeSeconds };
+  const now = Math.floor(Date.now() / 1000);
+  const payload: SessionTokenPayload = { email, role, exp: now + maxAgeSeconds, iat: now };
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   return `${TOKEN_VERSION}.${body}.${sign(body, secret)}`;
 }
@@ -61,7 +64,8 @@ export function verifySessionToken(token: string | undefined | null): SessionTok
     const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<SessionTokenPayload>;
     if (typeof payload.email !== "string" || !payload.email) return null;
     if (typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    return { email: payload.email, role: payload.role === "admin" ? "admin" : "user", exp: payload.exp };
+    const iat = typeof payload.iat === "number" ? payload.iat : undefined;
+    return { email: payload.email, role: payload.role === "admin" ? "admin" : "user", exp: payload.exp, iat };
   } catch {
     return null;
   }

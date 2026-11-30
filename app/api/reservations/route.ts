@@ -2,6 +2,8 @@ import { revalidateSite } from "@/lib/admin/revalidate";
 import { NextResponse } from "next/server";
 import type { RowDataPacket } from "@/lib/db";
 import { getPool, hasDatabaseConfig } from "@/lib/db";
+import { isRateLimited, recordRateEvents, tooManyRequests } from "@/lib/rate-limit";
+import { getSessionUser } from "@/lib/session";
 
 type ScheduleReservationRow = RowDataPacket & {
   id: number;
@@ -15,20 +17,50 @@ type ScheduleReservationRow = RowDataPacket & {
   status: "open" | "closed";
 };
 
+const MAX_PEOPLE = 500;
+const MAX_AMOUNT = 100_000_000;
+
+function bad(message: string, status = 400) {
+  return NextResponse.json({ ok: false, message }, { status });
+}
+
 export async function POST(request: Request) {
-  const payload = (await request.json()) as {
-    productSlug?: string;
-    date?: string;
-    timeLabel?: string;
-    people?: number;
-    totalAmount?: number;
-    reservationType?: "instant" | "approval" | "inquiry";
-    approvalRequired?: boolean;
+  const payload = ((await request.json().catch(() => null)) ?? {}) as {
+    productSlug?: unknown;
+    date?: unknown;
+    timeLabel?: unknown;
+    people?: unknown;
+    totalAmount?: unknown;
+    reservationType?: unknown;
+    approvalRequired?: unknown;
   };
 
   if (hasDatabaseConfig()) {
+    // 예약은 좌석을 잡으므로 로그인한 회원만 넣을 수 있다. 누가 넣었는지 남겨야 운영자가 연락할 수 있다.
+    const session = await getSessionUser(request);
+    if (!session) return bad("로그인 후 예약할 수 있습니다.", 401);
+
+    const productSlug = typeof payload.productSlug === "string" ? payload.productSlug.trim() : "";
+    const date = typeof payload.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(payload.date) ? payload.date : null;
+    const timeLabel = typeof payload.timeLabel === "string" && payload.timeLabel.length <= 80 ? payload.timeLabel : null;
+    const people = typeof payload.people === "number" ? payload.people : Number.NaN;
+    const totalAmount = typeof payload.totalAmount === "number" ? payload.totalAmount : 0;
+
+    if (!productSlug || productSlug.length > 120) return bad("상품 정보가 올바르지 않습니다.");
+    if (!Number.isInteger(people) || people < 1 || people > MAX_PEOPLE) return bad("인원을 다시 확인해 주세요.");
+    if (!Number.isInteger(totalAmount) || totalAmount < 0 || totalAmount > MAX_AMOUNT) return bad("결제 예정 금액을 다시 확인해 주세요.");
+    const requestedType = payload.reservationType === "instant" || payload.reservationType === "inquiry" ? payload.reservationType : "approval";
+
+    // 한 회원이 한 시간에 예약 요청 20건까지. 좌석을 일부러 소진시키는 것을 막는다.
+    const rules = [{ bucket: "reservation:user", key: String(session.id), limit: 20, windowSeconds: 60 * 60 }];
+    if (await isRateLimited(rules)) return tooManyRequests("예약 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+
     const pool = getPool();
-    const people = Math.max(Number(payload.people ?? 1), 1);
+    const [productRows] = await pool.query<{ id: number }[]>("select id from products where slug = ? and is_visible = 1 limit 1", [productSlug]);
+    const product = productRows[0];
+    if (!product) return bad("예약할 수 없는 상품입니다.", 404);
+
+    await recordRateEvents(rules);
     const connection = await pool.getConnection();
 
     try {
@@ -45,7 +77,7 @@ export async function POST(request: Request) {
           order by (ps.status = 'open') desc, ps.id asc
           limit 1
           for update of ps`,
-        [payload.productSlug ?? null, payload.date ?? null, payload.timeLabel ?? null],
+        [productSlug, date, timeLabel],
       );
 
       const schedule = scheduleRows[0];
@@ -66,18 +98,19 @@ export async function POST(request: Request) {
 
       await connection.execute(
         `insert into reservations
-          (product_id, product_slug, schedule_id, schedule_date, schedule_label, people, total_amount, reservation_type, approval_required, status)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested')`,
+          (user_id, product_id, product_slug, schedule_id, schedule_date, schedule_label, people, total_amount, reservation_type, approval_required, status)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested')`,
         [
-          schedule?.product_id ?? null,
-          payload.productSlug ?? null,
+          session.id,
+          product.id,
+          productSlug,
           schedule?.id ?? null,
-          payload.date ?? null,
-          payload.timeLabel ?? null,
+          date,
+          timeLabel,
           people,
-          payload.totalAmount ?? 0,
-          schedule?.reservation_type ?? payload.reservationType ?? "approval",
-          schedule ? schedule.approval_required : (payload.approvalRequired ?? true) ? 1 : 0,
+          totalAmount,
+          schedule?.reservation_type ?? requestedType,
+          schedule ? schedule.approval_required : payload.approvalRequired === false ? 0 : 1,
         ],
       );
 
@@ -93,14 +126,8 @@ export async function POST(request: Request) {
 
       await connection.commit();
     } catch (error) {
-      await connection.rollback();
-
-      if ((error as { code?: string }).code !== "ER_BAD_FIELD_ERROR") throw error;
-      await pool.execute(
-        `insert into reservations (product_slug, schedule_date, schedule_label, people, total_amount, status)
-         values (?, ?, ?, ?, ?, 'requested')`,
-        [payload.productSlug ?? null, payload.date ?? null, payload.timeLabel ?? null, people, payload.totalAmount ?? 0],
-      );
+      await connection.rollback().catch(() => undefined);
+      throw error;
     } finally {
       connection.release();
     }

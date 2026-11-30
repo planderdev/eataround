@@ -5,18 +5,25 @@ import { getSessionUser } from "@/lib/session";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  const payload = (await request.json()) as {
-    organizationName?: string;
-    contactName?: string;
-    contactPhone?: string;
-    budget?: string;
-    requestMemo?: string;
-    programIds?: string[];
-    optionIds?: string[];
-    people?: number;
-    startDate?: string;
-    endDate?: string;
-    estimatedTotal?: number;
+  const raw = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+
+  // 형식이 맞지 않는 값은 저장하지 않는다(문자열 길이, 숫자 범위, 날짜 형식, 목록 크기).
+  const text = (value: unknown, max: number) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
+  const count = (value: unknown, max: number) => (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max ? value : undefined);
+  const day = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined);
+  const ids = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length <= 80).slice(0, 50) : []);
+  const payload = {
+    organizationName: text(raw.organizationName, 160),
+    contactName: text(raw.contactName, 80),
+    contactPhone: text(raw.contactPhone, 40),
+    budget: text(raw.budget, 80),
+    requestMemo: text(raw.requestMemo, 2000),
+    programIds: ids(raw.programIds),
+    optionIds: ids(raw.optionIds),
+    people: count(raw.people, 100000) || undefined,
+    startDate: day(raw.startDate),
+    endDate: day(raw.endDate),
+    estimatedTotal: count(raw.estimatedTotal, 2_000_000_000),
   };
 
   const session = await getSessionUser(request);
