@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminApiData, adminOk, paginated } from "@/lib/admin/api-data";
-import { requireAdmin, requireAdminWhenConnected } from "@/lib/admin/guard";
+import { requireAdmin, requireAdminInDbMode } from "@/lib/admin/guard";
 import { insertRow, readPayload, type FieldSpec } from "@/lib/admin/patch";
 import { hasDatabaseConfig } from "@/lib/db";
 
@@ -17,7 +17,7 @@ const SPECS: Record<string, FieldSpec> = {
 };
 
 export async function GET(request: Request) {
-  const denied = await requireAdminWhenConnected(request);
+  const denied = await requireAdminInDbMode(request);
   if (denied) return denied;
   return NextResponse.json(paginated(request, adminApiData.banners));
 }

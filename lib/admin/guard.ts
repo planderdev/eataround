@@ -1,6 +1,6 @@
 import "server-only";
-import { hasDatabaseConfig } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { hasDatabaseConfig } from "@/lib/db";
 import { getAdminSessionUser } from "@/lib/session";
 
 /** DB에 쓰는 관리자 API에서 관리자 세션을 다시 확인한다. 통과하면 null을 돌려준다. */
@@ -10,13 +10,11 @@ export async function requireAdmin(request: Request) {
 }
 
 /**
- * DB가 연결된 환경에서만 관리자 권한을 DB에서 다시 확인한다.
- * proxy.ts는 쿠키에 적힌 역할만 보므로, 권한이 내려간 계정도 쿠키가 살아 있는 동안 목록을 볼 수 있었다.
- * DB가 없는 샘플 모드는 로그인 없이 화면을 보는 방식이라 그대로 둔다.
+ * 관리자 조회 API용. DB가 연결된 환경에서는 DB의 role로 관리자를 다시 확인한다.
+ * proxy의 검사(쿠키에 담긴 발급 시점 권한)에만 기대지 않기 위한 것이다. 샘플 모드에서는 통과시킨다.
  */
-export async function requireAdminWhenConnected(request: Request) {
-  if (!hasDatabaseConfig()) return null;
-  return requireAdmin(request);
+export async function requireAdminInDbMode(request: Request) {
+  return hasDatabaseConfig() ? requireAdmin(request) : null;
 }
 
 /** URL의 id 조각을 DB 행 id(양의 정수)로 바꾼다. 아니면 null. */

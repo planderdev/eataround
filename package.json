@@ -13,7 +13,7 @@
     "@remixicon/react": "^4.9.0",
     "@vercel/blob": "^2.9.0",
     "aos": "^2.3.4",
-    "next": "^16.2.6",
+    "next": "^16.4.6",
     "pg": "^8.23.1",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
@@ -26,5 +26,8 @@
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "typescript": "latest"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
   }
 }

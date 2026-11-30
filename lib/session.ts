@@ -12,6 +12,7 @@ type UserRow = RowDataPacket & {
   member_type: "personal" | "company";
   company_approved: number;
   role: "user" | "admin";
+  password_changed_at: Date | string | null;
 };
 
 export type SessionUser = {
@@ -45,8 +46,9 @@ export async function getSessionUser(request?: Request): Promise<SessionUser | n
     }
   }
 
-  const email = verifySessionToken(token)?.email;
-  if (!email) return null;
+  const payload = verifySessionToken(token);
+  const email = payload?.email;
+  if (!payload || !email) return null;
 
   if (!hasDatabaseConfig()) {
     return {
@@ -61,11 +63,17 @@ export async function getSessionUser(request?: Request): Promise<SessionUser | n
 
   const pool = getPool();
   const [rows] = await pool.query<UserRow[]>(
-    "select id, email, name, member_type, company_approved, role from users where email = ? limit 1",
+    "select id, email, name, member_type, company_approved, role, password_changed_at from users where email = ? limit 1",
     [email],
   );
   const row = rows[0];
   if (!row) return null;
+
+  // 비밀번호를 바꾼 뒤에는 그 전에 발급된 세션(다른 기기, 탈취된 쿠키)을 인정하지 않는다.
+  if (row.password_changed_at) {
+    const changedAt = Math.floor(new Date(row.password_changed_at).getTime() / 1000);
+    if ((payload.iat ?? 0) < changedAt) return null;
+  }
 
   return {
     id: row.id,

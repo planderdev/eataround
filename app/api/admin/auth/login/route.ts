@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import type { RowDataPacket } from "@/lib/db";
 import { getPool, hasDatabaseConfig } from "@/lib/db";
+import { burnPasswordCheck, LOGIN_LIMIT_MESSAGE, loginFailureRules, readCredentials } from "@/lib/login-guard";
 import { verifyPassword } from "@/lib/password";
+import { isRateLimited, recordRateEvents, tooManyRequests } from "@/lib/rate-limit";
 import { SESSION_COOKIE } from "@/lib/session";
 import { createSessionToken, isSessionSigningReady } from "@/lib/session-token";
 import type { AuthLoginPayload } from "@/types/api";
@@ -10,6 +12,7 @@ export const runtime = "nodejs";
 
 type AdminRow = RowDataPacket & {
   id: number;
+  email: string;
   name: string;
   password_hash: string;
   role: "user" | "admin";
@@ -22,7 +25,8 @@ const ADMIN_REMEMBER_SECONDS = 60 * 60 * 24 * 7;
 export async function POST(request: Request) {
   const payload = (await request.json().catch(() => ({}))) as Partial<AuthLoginPayload>;
 
-  if (!payload.email || !payload.password) {
+  const credentials = readCredentials(payload);
+  if (!credentials) {
     return NextResponse.json({ ok: false, message: "관리자 이메일과 비밀번호를 입력해 주세요." }, { status: 400 });
   }
 
@@ -36,29 +40,37 @@ export async function POST(request: Request) {
 
   // DB가 연결된 환경에서는 users.role = 'admin' 계정만 통과시킨다.
   // DB가 없는 샘플 모드에서는 실제 데이터가 없으므로 화면 확인용으로 통과시킨다.
+  let sessionEmail = credentials.email;
+
   if (hasDatabaseConfig()) {
+    const rules = loginFailureRules(request, credentials.email);
+    if (await isRateLimited(rules)) return tooManyRequests(LOGIN_LIMIT_MESSAGE);
+
     const pool = getPool();
     const [rows] = await pool.query<AdminRow[]>(
-      "select id, name, password_hash, role from users where email = ? limit 1",
-      [payload.email],
+      "select id, email, name, password_hash, role from users where lower(email) = ? limit 1",
+      [credentials.email],
     );
     const user = rows[0];
 
-    if (!user || !verifyPassword(payload.password, user.password_hash) || user.role !== "admin") {
+    if (!user) burnPasswordCheck(credentials.password);
+    if (!user || !verifyPassword(credentials.password, user.password_hash) || user.role !== "admin") {
+      await recordRateEvents(rules);
       return NextResponse.json({ ok: false, message: "이메일 또는 비밀번호를 확인해 주세요." }, { status: 401 });
     }
 
     userId = String(user.id);
     userName = user.name;
+    sessionEmail = user.email;
   }
 
   const maxAge = payload.keepSignedIn ? ADMIN_REMEMBER_SECONDS : ADMIN_SESSION_SECONDS;
   const response = NextResponse.json({
     ok: true,
     message: "관리자 로그인에 성공했습니다.",
-    user: { id: userId, name: userName, email: payload.email, role: "admin" },
+    user: { id: userId, name: userName, email: sessionEmail, role: "admin" },
   });
-  response.cookies.set(SESSION_COOKIE, createSessionToken(payload.email, maxAge, "admin"), {
+  response.cookies.set(SESSION_COOKIE, createSessionToken(sessionEmail, maxAge, "admin"), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     path: "/",

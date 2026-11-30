@@ -108,3 +108,18 @@ Vercel 프로젝트 `eataround`가 GitHub 저장소와 연결되어 있어 `mast
 - `GET /api/admin/summary`: 관리자 대시보드 카운트
 - `GET /api/admin/products`: 상품 목록
 - `POST /api/admin/products`: 관리자 상품 생성
+
+## 보안
+
+- 관리자 권한은 두 번 확인합니다. `proxy.ts`가 쿠키에 담긴 권한으로 먼저 거르고, 관리자 API(조회 포함)와 관리자 화면(`ensureAdminPage()`)이 DB의 `users.role`로 다시 확인합니다. 권한이 회수된 계정은 쿠키가 남아 있어도 데이터를 읽지 못합니다.
+- 요청 제한(`lib/rate-limit.ts`, 테이블 `rate_limit_events`)
+  - 로그인 실패: 15분 동안 같은 IP·같은 계정 5회, 같은 IP 20회, 한 계정 30회. 넘으면 429.
+  - 가입: IP당 1시간 10건. 문의: IP당 1시간 10건. 예약: 회원당 1시간 20건. 비밀번호 변경 실패: 회원당 15분 5회.
+  - DB가 없는 샘플 모드에서는 제한하지 않습니다. 테이블을 읽지 못하면 요청을 막지 않고 서버 로그만 남깁니다.
+- 예약(`POST /api/reservations`)은 로그인한 회원만 넣을 수 있고 `reservations.user_id`에 회원을 남깁니다. 인원(1~500)과 금액 범위를 확인합니다. 금액은 화면이 계산해 보낸 값이며 서버가 다시 계산하지 않습니다(온라인 결제가 없어 참고 값으로만 씁니다).
+- 비밀번호 변경(`POST /api/me/password`)은 현재 비밀번호를 확인하고 실제로 바꿉니다. `users.password_changed_at`보다 먼저 발급된 세션은 인정하지 않습니다.
+- 이메일은 소문자로 저장하고 로그인할 때 대소문자를 구분하지 않습니다.
+- 로그인 뒤 이동하는 `redirect` 값은 사이트 안의 경로만 따릅니다.
+- 보안 헤더는 `next.config.ts`의 `headers()`에서 붙입니다(프레임 삽입 차단, `nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`). 관리자 화면과 API 응답은 `no-store`입니다. 스크립트 출처를 제한하는 CSP는 아직 없습니다.
+- JSON-LD는 `lib/json-ld.ts`의 `jsonLd()`로 넣습니다(`<` 이스케이프).
+- Supabase Data API: 모든 테이블에 RLS가 켜져 있고 정책이 없어, 공개 키로는 행을 읽거나 쓸 수 없습니다. 테이블을 추가하면 RLS를 반드시 켭니다.

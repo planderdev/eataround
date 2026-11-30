@@ -72,7 +72,9 @@ export function LoginForm() {
       }
 
       notifySessionChanged();
-      const redirectTo = searchParams.get("redirect") ?? userRoutes.me;
+      // 주소의 redirect 값은 사이트 안의 경로일 때만 따른다(외부 사이트로 보내는 링크 악용 방지).
+      const requested = searchParams.get("redirect");
+      const redirectTo = requested && /^\/(?![\/\\])/.test(requested) ? requested : userRoutes.me;
       router.push(redirectTo);
       router.refresh();
     } catch {

@@ -8,17 +8,11 @@ import { adminApi } from "@/lib/admin/api";
 export function AdminLoginForm() {
   const router = useRouter();
   const [remember, setRemember] = useState(true);
-  const [failureCount, setFailureCount] = useState(0);
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (failureCount >= 5) {
-      setMessage("로그인 실패 횟수가 초과되어 30분 잠금 상태입니다.");
-      return;
-    }
-
     setIsSubmitting(true);
     const formData = new FormData(event.currentTarget);
     const result = await adminApi.auth
@@ -31,15 +25,14 @@ export function AdminLoginForm() {
       .finally(() => setIsSubmitting(false));
 
     if (!result?.ok) {
-      const nextCount = failureCount + 1;
-      setFailureCount(nextCount);
-      setMessage(`로그인에 실패했습니다. ${nextCount}/5회`);
+      // 실패 횟수 제한은 서버가 한다(화면에서 세는 값은 새로고침하면 사라져 의미가 없다).
+      setMessage("로그인에 실패했습니다. 이메일과 비밀번호를 확인해 주세요. 여러 번 실패하면 15분 동안 로그인이 제한됩니다.");
       return;
     }
 
     // 세션 쿠키는 서버가 httpOnly로 발급한다.
     const redirect = new URLSearchParams(window.location.search).get("redirect");
-    router.push(redirect && redirect.startsWith("/admin") ? redirect : "/admin/dashboard");
+    router.push(redirect && /^\/admin(\/|$|\?)/.test(redirect) ? redirect : "/admin/dashboard");
     router.refresh();
   }
 
@@ -47,7 +40,7 @@ export function AdminLoginForm() {
     <form className="admin-login-form" onSubmit={submit}>
       <label>
         <span>이메일</span>
-        <input autoComplete="email" defaultValue="hello@eataround.co.kr" name="email" required type="email" />
+        <input autoComplete="email" name="email" placeholder="관리자 이메일" required type="email" />
       </label>
       <label>
         <span>비밀번호</span>
@@ -58,7 +51,7 @@ export function AdminLoginForm() {
         <span>로그인 상태 유지</span>
       </label>
       {message ? <p className="admin-login-message">{message}</p> : null}
-      <button disabled={isSubmitting || failureCount >= 5} type="submit">
+      <button disabled={isSubmitting} type="submit">
         {isSubmitting ? "확인 중" : "로그인"}
       </button>
     </form>
