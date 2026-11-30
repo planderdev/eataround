@@ -1,6 +1,6 @@
-import { requireAdminWhenConnected } from "@/lib/admin/guard";
 import { revalidateSite } from "@/lib/admin/revalidate";
 import { NextResponse } from "next/server";
+import { requireAdminInDbMode } from "@/lib/admin/guard";
 import { adminApiData, paginated } from "@/lib/admin/api-data";
 import { getExperiences } from "@/lib/content";
 import { getPool, hasDatabaseConfig } from "@/lib/db";
@@ -39,7 +39,7 @@ function normalize(value: unknown) {
 }
 
 export async function GET(request: Request) {
-  const denied = await requireAdminWhenConnected(request);
+  const denied = await requireAdminInDbMode(request);
   if (denied) return denied;
   const products = await getExperiences();
   return NextResponse.json({

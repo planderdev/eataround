@@ -29,7 +29,7 @@ export default function AdminLoginPage() {
           <p>관리자 계정은 일반회원 및 기업회원 계정과 분리해 운영합니다.</p>
         </div>
         <AdminLoginForm />
-        <small>로그인 실패 5회 시 30분 동안 계정이 잠깁니다.</small>
+        <small>로그인을 여러 번 실패하면 15분 동안 로그인이 제한됩니다.</small>
       </article>
     </section>
   );

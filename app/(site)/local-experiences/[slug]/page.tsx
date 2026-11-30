@@ -18,6 +18,7 @@ import { getExperience, getExperienceDetail, getExperiences, getProductGallery, 
 import type { Experience, ExperienceDetail } from "@/lib/data";
 import { formatWon } from "@/lib/format";
 import { userRoutes } from "@/lib/routes";
+import { jsonLd } from "@/lib/json-ld";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -138,7 +139,7 @@ export default async function LocalExperienceDetailPage({ params }: PageProps) {
 
   return (
     <section className="local-experience-page">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(productJsonLd) }} />
 
       <header className="local-experience-hero">
         <img src={galleryImages[0]} alt={experience.title} />

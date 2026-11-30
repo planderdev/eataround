@@ -9,6 +9,7 @@ import {
 import { NextResponse } from "next/server";
 import type { RowDataPacket } from "@/lib/db";
 import { getPool, hasDatabaseConfig } from "@/lib/db";
+import { isRateLimited, recordRateEvents, tooManyRequests } from "@/lib/rate-limit";
 import { getSessionUser } from "@/lib/session";
 
 type ScheduleReservationRow = RowDataPacket & {
@@ -24,31 +25,38 @@ type ScheduleReservationRow = RowDataPacket & {
   status: "open" | "closed";
 };
 
+// 한 번에 받을 수 있는 최대 인원. 그 이상은 단체 견적으로 접수한다.
+const MAX_PEOPLE = 500;
+
 function fail(message: string, status: number) {
   return NextResponse.json({ ok: false, message }, { status });
 }
 
 export async function POST(request: Request) {
   const payload = (await request.json().catch(() => null)) as {
-    productSlug?: string;
-    date?: string;
-    timeLabel?: string;
-    people?: number;
+    productSlug?: unknown;
+    date?: unknown;
+    timeLabel?: unknown;
+    people?: unknown;
     options?: unknown;
     recommendedOptions?: unknown;
   } | null;
 
-  if (!payload) return fail("예약 정보를 다시 확인해 주세요.", 400);
+  if (!payload || typeof payload !== "object") return fail("예약 정보를 다시 확인해 주세요.", 400);
+  // 문자열이 아닌 값(객체·배열)이 DB 조회까지 가지 않게 여기서 걸러 낸다.
+  const productSlug = typeof payload.productSlug === "string" && payload.productSlug.length <= 120 ? payload.productSlug.trim() : "";
+  const date = typeof payload.date === "string" ? payload.date : "";
+  const timeLabel = typeof payload.timeLabel === "string" && payload.timeLabel.length <= 80 ? payload.timeLabel : "";
 
   // 지난 날짜 회차로는 예약을 받지 않는다(서울 기준 오늘부터).
   const todayInSeoul = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
-  if (payload.date && /^\d{4}-\d{2}-\d{2}$/.test(payload.date) && payload.date < todayInSeoul) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date < todayInSeoul) {
     return fail("지난 날짜의 회차는 예약할 수 없습니다. 다른 일정을 선택해 주세요.", 409);
   }
 
   const counts = normalizeBookingCounts(payload.options, payload.people);
   const people = counts ? bookingPeople(counts) : 0;
-  if (!counts || people < 1) return fail("예약 인원을 다시 확인해 주세요.", 400);
+  if (!counts || people < 1 || people > MAX_PEOPLE) return fail("예약 인원을 다시 확인해 주세요.", 400);
   const recommended = normalizeRecommendedOptions(payload.recommendedOptions);
 
   // DB가 없는 샘플 모드에서는 저장할 곳이 없으므로 접수 안내만 돌려준다.
@@ -60,14 +68,19 @@ export async function POST(request: Request) {
   const user = await getSessionUser(request);
   if (!user) return fail("로그인 후 예약할 수 있습니다.", 401);
 
-  if (!payload.productSlug || !payload.date || !payload.timeLabel) {
+  if (!productSlug || !date || !timeLabel) {
     return fail("예약할 회차를 선택해 주세요.", 400);
   }
   // 형식만 맞고 없는 날짜(2026-13-45 등)는 DB 오류(500)가 되기 전에 막는다.
-  const parsedDate = new Date(`${payload.date}T00:00:00Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== payload.date) {
+  const parsedDate = new Date(`${date}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
     return fail("예약 날짜를 다시 확인해 주세요.", 400);
   }
+
+  // 한 회원이 한 시간에 예약 요청 20건까지. 좌석을 일부러 소진시키는 것을 막는다.
+  const rules = [{ bucket: "reservation:user", key: String(user.id), limit: 20, windowSeconds: 60 * 60 }];
+  if (await isRateLimited(rules)) return tooManyRequests("예약 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+  await recordRateEvents(rules);
 
   const pool = getPool();
   const connection = await pool.getConnection();
@@ -87,7 +100,7 @@ export async function POST(request: Request) {
         order by (ps.status = 'open') desc, ps.id asc
         limit 1
         for update of ps`,
-      [payload.productSlug, payload.date, payload.timeLabel],
+      [productSlug, date, timeLabel],
     );
 
     const schedule = scheduleRows[0];
@@ -122,10 +135,10 @@ export async function POST(request: Request) {
       [
         user.id,
         schedule.product_id,
-        payload.productSlug,
+        productSlug,
         schedule.id,
-        payload.date,
-        payload.timeLabel,
+        date,
+        timeLabel,
         people,
         totalAmount,
         schedule.reservation_type,
