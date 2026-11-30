@@ -17,6 +17,7 @@ import { ProductBadge } from "@/components/Badge";
 import { EventCard } from "@/components/EventCard";
 import { getEvent, getEvents } from "@/lib/content";
 import { userRoutes } from "@/lib/routes";
+import { jsonLd } from "@/lib/json-ld";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -111,8 +112,8 @@ export default async function EventDetailPage({ params }: PageProps) {
 
   return (
     <main className="event-detail-page">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(eventJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbJsonLd) }} />
       <section className="event-detail-hero">
         <div className="event-detail-hero-media" aria-hidden="true">
           <img src={event.image} alt="" />
