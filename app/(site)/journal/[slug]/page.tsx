@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RiArrowLeftLine, RiArrowRightLine, RiBookOpenLine, RiCalendarLine, RiTimeLine } from "@remixicon/react";
 import { getJournal, getJournals } from "@/lib/content";
+import { jsonLd } from "@/lib/json-ld";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -165,8 +166,8 @@ export default async function JournalDetailPage({ params }: PageProps) {
 
   return (
     <article className="page-section journal-detail">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(articleJsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(breadcrumbJsonLd) }} />
       <nav className="journal-detail-back" aria-label="저널 탐색">
         <Link href="/journal">
           <RiArrowLeftLine size={18} />
